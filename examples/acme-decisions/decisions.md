@@ -501,3 +501,38 @@ Cons:
 
 ## Decision
 Chosen for read latency. Superseded when we moved to stateless signed sessions.
+
+---
+id: ADR-0015
+title: This is the title
+status: proposed
+date: 2026-11-30
+revisit: 
+tags: 
+decision: 
+---
+
+## Goal
+
+
+## Hypothesis
+- We believe: 
+- Will result in: 
+- Measured by: 
+
+## People
+
+## Criteria
+| id | criterion | weight | description |
+| --- | --- | --- | --- |
+
+## Solution: sol-1 — hi
+
+| criterion | score |
+| --- | --- |
+
+Pros:
+
+Cons:
+
+## Decision

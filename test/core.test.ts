@@ -2,8 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseLedger } from '../src/core/markdown.ts';
 import { scoreModel, scoreLabel } from '../src/core/scoring.ts';
-import { validateAdr } from '../src/core/validate.ts';
-import { addCriterion, blankDraft, fromDraft, nextAdrId, removeCriterion, setScore, toDraft } from '../src/core/form.ts';
+import { validateAdr, validateAdrFields } from '../src/core/validate.ts';
+import { addCriterion, addSolution, blankDraft, fromDraft, nextAdrId, removeCriterion, setScore, toDraft } from '../src/core/form.ts';
 import { daysBetween, formatDate, parseDate, revisitInfo } from '../src/core/dates.ts';
 import { searchAdrs } from '../src/core/search.ts';
 import { readSample } from './helpers.ts';
@@ -56,10 +56,13 @@ test('new criterion starts at the middle weight, unscored', () => {
   const d = addCriterion(toDraft(byId('ADR-0013')), 'crit-1');
   assert.equal(d.criteria.at(-1)?.weight, 3);
   assert.ok(d.solutions.every((s) => s.scores['crit-1'] === null));
-  const errs = validateAdr(fromDraft(d), [], 'ADR-0013');
+  /* Untouched it is a blank and dropped; with a description but no name it is kept and needs a name. */
+  assert.equal(fromDraft(d).criteria.length, d.criteria.length - 1);
+  const described = { ...d, criteria: d.criteria.map((c) => (c.id === 'crit-1' ? { ...c, description: 'why' } : c)) };
+  const errs = validateAdr(fromDraft(described), [], 'ADR-0013');
   assert.match(errs.join(), /needs a name/);
   assert.doesNotMatch(errs.join(), /weight/);
-  assert.equal(fromDraft(d).criteria.at(-1)?.weight, 3);
+  assert.equal(fromDraft(described).criteria.at(-1)?.weight, 3);
   const removed = removeCriterion(d, 'crit-1');
   assert.ok(removed.solutions.every((s) => !('crit-1' in s.scores)));
 });
@@ -74,6 +77,13 @@ test('setScore is immutable', () => {
 test('a blank draft needs only a title', () => {
   assert.deepEqual(validateAdr(fromDraft(blankDraft('ADR-0099', TODAY)), [], null), ['Title is required.']);
   assert.deepEqual(validateAdr(fromDraft({ ...blankDraft('ADR-0099', TODAY), title: 'Pick a queue' }), [], null), []);
+});
+
+test('problems name the form field to jump to', () => {
+  const [a] = sample();
+  if (a === undefined) throw new Error('empty sample');
+  const fields = validateAdrFields({ ...a, title: '', decision: 'nope' }, [], a.id).map((p) => p.field);
+  assert.deepEqual(fields, ['f-title', 'f-decision']);
 });
 
 test('nextAdrId', () => {
@@ -96,6 +106,14 @@ test('search: tokens, filters and order', () => {
   assert.deepEqual(searchAdrs(all, 'kafka priya', 'all', TODAY).map((a) => a.id), ['ADR-0012']);
   assert.deepEqual(searchAdrs(all, '', 'revisit', TODAY).map((a) => a.id), ['ADR-0011', 'ADR-0009']);
   assert.deepEqual(searchAdrs(all, '', 'all', TODAY).map((a) => a.id), ['ADR-0013', 'ADR-0012', 'ADR-0014', 'ADR-0011', 'ADR-0009', 'ADR-0006']);
+});
+
+test('criteria and solutions never filled in are dropped on save, with their scores', () => {
+  const d = addSolution(addCriterion(blankDraft('ADR-0001', TODAY), 'c1'), 's1');
+  const adr = fromDraft({ ...d, title: 'T' });
+  assert.deepEqual([adr.criteria, adr.solutions], [[], []]);
+  const named = fromDraft({ ...d, title: 'T', solutions: d.solutions.map((s) => ({ ...s, name: 'Kafka' })) });
+  assert.deepEqual(named.solutions.map((s) => [s.name, s.scores]), [['Kafka', {}]]);
 });
 
 test('people rows left without a name are dropped on save', () => {

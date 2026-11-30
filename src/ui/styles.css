@@ -179,6 +179,7 @@ textarea.input { resize: vertical; }
 .scale-clear { border-style: dashed; font-weight: 400; }
 .alert { border-radius: 12px; padding: 16px 20px; }
 .alert-bad { background: var(--bad-bg); color: var(--bad-fg); }
+.error-link { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 .alert-good { background: var(--good-bg); color: var(--good-fg); font-weight: 600; }
 
 /* atoms */

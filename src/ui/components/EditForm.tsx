@@ -3,8 +3,8 @@ import type { Role, Status } from '../../core/schema.ts';
 import { ROLES, STATUSES } from '../../core/schema.ts';
 import { plural } from '../../core/dates.ts';
 import { scoreLabel, scoreModel, scoreOf } from '../../core/scoring.ts';
-import { fromDraft, removeCriterion, removeSolution, setScore, type Draft } from '../../core/form.ts';
-import { ancestors, validateAdr } from '../../core/validate.ts';
+import { dropBlankRows, fromDraft, removeCriterion, removeSolution, setScore, type Draft } from '../../core/form.ts';
+import { ancestors, validateAdrFields } from '../../core/validate.ts';
 import type { Adr } from '../../core/schema.ts';
 import { rampColor, seriesColor } from '../themes.ts';
 import { Avatar, Icon, Kicker, STATUS_ICON, Swatch, statusLabel, type Dispatch } from './common.tsx';
@@ -129,7 +129,7 @@ export const EditForm = ({ draft: d, originalId, triedSave, open, focus, adrs, d
   const [confirmDelete, setConfirmDelete] = useState(false);
   const saved = adrs.find((a) => a.id === originalId);
   const update = (fn: (d: Draft) => Draft) => dispatch({ type: 'edit/update', update: fn });
-  const errors = triedSave ? validateAdr(fromDraft(d), adrs, originalId) : [];
+  const errors = triedSave ? validateAdrFields(fromDraft(d), adrs, originalId) : [];
   const model = scoreModel(d);
   const isNew = originalId === null;
   const save = () => dispatch({ type: 'edit/save' });
@@ -176,9 +176,21 @@ export const EditForm = ({ draft: d, originalId, triedSave, open, focus, adrs, d
     all[all.length - 1]?.focus();
     setFocusNew(null);
   }, [focusNew, d.people.length, d.criteria.length, d.solutions.length]);
-  /* Leaving a section drops people rows left without a name (saving drops them too; see fromDraft). */
+  /*
+   * Changing section drops rows never filled in (saving drops them too; see fromDraft). Criteria and
+   * Solutions always open with at least one row, its name focused, ready to type into.
+   */
   useEffect(() => {
-    if (d.people.some((p) => p.name.trim() === '')) update((x) => ({ ...x, people: x.people.filter((p) => p.name.trim() !== '') }));
+    const kept = dropBlankRows(d);
+    if (kept.people.length + kept.criteria.length + kept.solutions.length < d.people.length + d.criteria.length + d.solutions.length) update(dropBlankRows);
+    if (tab === 'criteria' && kept.criteria.length === 0) {
+      dispatch({ type: 'edit/addCriterion' });
+      setFocusNew('cn');
+    }
+    if (tab === 'solutions' && kept.solutions.length === 0) {
+      dispatch({ type: 'edit/addSolution' });
+      setFocusNew('sn');
+    }
   }, [tab]);
   const goToSolution = (id: string) => {
     if (open[id] !== true) dispatch({ type: 'edit/toggleOpen', solutionId: id });
@@ -188,6 +200,19 @@ export const EditForm = ({ draft: d, originalId, triedSave, open, focus, adrs, d
   const goToCriterion = (id: string) => {
     setTab('criteria');
     setFocusId(`cn-${id}`);
+  };
+  /* Enter in a row's name moves to the next row's name, or adds a row after the last one (once this one is named), instead of submitting the form. */
+  const enterToNext = (e: KeyboardEvent, name: string, next: (() => void) | null, add: () => void) => {
+    if (e.key !== 'Enter' || e.isComposing) return;
+    e.preventDefault();
+    if (next !== null) next();
+    else if (name.trim() !== '') add();
+  };
+  /* An error's link: open the field's tab (and its solution card), then focus it. */
+  const goToField = (field: string) => {
+    if (field.startsWith('sn-')) return goToSolution(field.slice(3));
+    setTab(tabOf(field));
+    setFocusId(field);
   };
   const at = tabs.findIndex((t) => t.id === tab);
   const prevTab = tabs[at - 1];
@@ -258,9 +283,23 @@ export const EditForm = ({ draft: d, originalId, triedSave, open, focus, adrs, d
           {errors.length > 0 ? (
             <div role="alert" class="alert alert-bad stack-xs">
               <strong>Not saved — {plural(errors.length, 'thing')} to fix</strong>
-              {errors.map((e) => (
-                <span key={e} class="small-plus">
-                  • {e}
+              {errors.map(({ message, field }) => (
+                <span key={message} class="small-plus">
+                  •{' '}
+                  {field === null ? (
+                    message
+                  ) : (
+                    <a
+                      href={`#${field}`}
+                      class="error-link"
+                      onClick={(ev) => {
+                        ev.preventDefault();
+                        goToField(field);
+                      }}
+                    >
+                      {message}
+                    </a>
+                  )}
                 </span>
               ))}
             </div>
@@ -448,15 +487,11 @@ export const EditForm = ({ draft: d, originalId, triedSave, open, focus, adrs, d
                             update((x) => ({ ...x, people: x.people.map((q) => (q.rowId === p.rowId ? { ...q, name: v } : q)) }));
                           }}
                           onKeyDown={(e) => {
-                            /* Enter goes to the next person (adding a row after the last one) instead of submitting the form. */
-                            if (e.key !== 'Enter' || e.isComposing) return;
-                            e.preventDefault();
                             const next = d.people[i + 1];
-                            if (next !== undefined) document.getElementById(`pn-${next.rowId}`)?.focus();
-                            else if (p.name.trim() !== '') {
+                            enterToNext(e, p.name, next === undefined ? null : () => document.getElementById(`pn-${next.rowId}`)?.focus(), () => {
                               dispatch({ type: 'edit/addPerson' });
                               setFocusNew('pn');
-                            }
+                            });
                           }}
                         />
                       </div>
@@ -496,7 +531,7 @@ export const EditForm = ({ draft: d, originalId, triedSave, open, focus, adrs, d
                 <fieldset class="card pad stack-s">
                   <legend class="legend">Criteria &amp; weights</legend>
                   <span class="small-plus muted">Weight each criterion 1 (nice to have) to 5 (critical). Shares update as you go.</span>
-                  {d.criteria.map((c) => {
+                  {d.criteria.map((c, i) => {
                     const name = c.name === '' ? 'this criterion' : c.name;
                     return (
                       <div key={c.id} class="sub-card stack-s">
@@ -510,6 +545,13 @@ export const EditForm = ({ draft: d, originalId, triedSave, open, focus, adrs, d
                               onInput={(e) => {
                                 const v = e.currentTarget.value;
                                 update((x) => ({ ...x, criteria: x.criteria.map((q) => (q.id === c.id ? { ...q, name: v } : q)) }));
+                              }}
+                              onKeyDown={(e) => {
+                                const next = d.criteria[i + 1];
+                                enterToNext(e, c.name, next === undefined ? null : () => goToCriterion(next.id), () => {
+                                  dispatch({ type: 'edit/addCriterion' });
+                                  setFocusNew('cn');
+                                });
                               }}
                             />
                           </div>
@@ -575,7 +617,19 @@ export const EditForm = ({ draft: d, originalId, triedSave, open, focus, adrs, d
                           <div class="sol-body stack-m">
                             <div class="field">
                               <label for={`sn-${s.id}`}>Solution name</label>
-                              <input id={`sn-${s.id}`} class="input strong" value={s.name} onInput={(e) => setField('name', e.currentTarget.value)} />
+                              <input
+                                id={`sn-${s.id}`}
+                                class="input strong"
+                                value={s.name}
+                                onInput={(e) => setField('name', e.currentTarget.value)}
+                                onKeyDown={(e) => {
+                                  const next = d.solutions[d.solutions.findIndex((x) => x.id === s.id) + 1];
+                                  enterToNext(e, s.name, next === undefined ? null : () => goToSolution(next.id), () => {
+                                    dispatch({ type: 'edit/addSolution' });
+                                    setFocusNew('sn');
+                                  });
+                                }}
+                              />
                             </div>
                             <div class="field">
                               <label for={`ss-${s.id}`}>Summary</label>
@@ -625,7 +679,7 @@ export const EditForm = ({ draft: d, originalId, triedSave, open, focus, adrs, d
                   <div class="chips" role="group" aria-label="Chosen solution">
                     {[{ id: '', name: 'No decision yet', color: 'var(--control-border)' }, ...model.rows.map((r) => ({ id: r.solution.id, name: r.solution.name === '' ? 'Untitled solution' : r.solution.name, color: seriesColor(r.index) }))].map(
                       (o) => (
-                        <button key={o.id} type="button" class={`chip chip-square${d.decision === o.id ? ' on' : ''}`} aria-pressed={d.decision === o.id} onClick={() => update((x) => ({ ...x, decision: o.id }))}>
+                        <button key={o.id} id={o.id === '' ? 'f-decision' : undefined} type="button" class={`chip chip-square${d.decision === o.id ? ' on' : ''}`} aria-pressed={d.decision === o.id} onClick={() => update((x) => ({ ...x, decision: o.id }))}>
                           <Swatch color={o.color} />
                           {o.name}
                         </button>

@@ -85,10 +85,12 @@ const lines = (t: string): string[] =>
     .filter((x) => x !== '');
 
 /**
- * Converts a draft to a record. An unset weight defaults to the middle (3). The result may
- * still be invalid — always run validateAdr on it before saving.
+ * Converts a draft to a record, dropping rows never filled in. An unset weight defaults to the middle (3).
+ * The result may still be invalid — always run validateAdr on it before saving.
  */
-export const fromDraft = (d: Draft): Adr => ({
+export const fromDraft = (draft: Draft): Adr => toAdr(dropBlankRows(draft));
+
+const toAdr = (d: Draft): Adr => ({
   id: d.id.trim(),
   title: d.title.trim(),
   status: d.status,
@@ -101,8 +103,7 @@ export const fromDraft = (d: Draft): Adr => ({
   parent: d.parent === '' ? null : d.parent,
   goal: d.goal.trim(),
   hypothesis: { believe: d.hypothesis.believe.trim(), willResultIn: d.hypothesis.willResultIn.trim(), measuredBy: d.hypothesis.measuredBy.trim() },
-  /* A row left without a name is an unused blank, not a mistake: it is dropped. */
-  people: d.people.filter((p) => p.name.trim() !== '').map((p) => ({ name: p.name.trim(), role: p.role })),
+  people: d.people.map((p) => ({ name: p.name.trim(), role: p.role })),
   criteria: d.criteria.map((c) => ({ id: c.id, name: c.name.trim(), weight: c.weight ?? 3, description: c.description.trim() })),
   solutions: d.solutions.map((s) => ({
     id: s.id,
@@ -174,6 +175,19 @@ export const removeSolution = (d: Draft, id: string): Draft => ({
   solutions: d.solutions.filter((s) => s.id !== id),
   decision: d.decision === id ? '' : d.decision
 });
+
+const blank = (...text: string[]) => text.every((t) => t.trim() === '');
+/**
+ * Drops rows added but never filled in — an unused blank, not a mistake: people without a name, criteria with
+ * no name or description, solutions with no text and no scores. A row with only some of it filled in is kept
+ * (so validation can ask for its name rather than lose what was typed).
+ */
+export const dropBlankRows = (d: Draft): Draft => {
+  let out: Draft = { ...d, people: d.people.filter((p) => !blank(p.name)) };
+  for (const c of d.criteria) if (blank(c.name, c.description)) out = removeCriterion(out, c.id);
+  for (const s of out.solutions) if (blank(s.name, s.summary, s.prosText, s.consText) && Object.values(s.scores).every((v) => v === null)) out = removeSolution(out, s.id);
+  return out;
+};
 
 export const setScore = (d: Draft, solutionId: string, criterionId: string, value: number | null): Draft => ({
   ...d,
