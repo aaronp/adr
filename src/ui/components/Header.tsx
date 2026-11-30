@@ -77,7 +77,7 @@ const FileMenu = ({ adrs, file, dispatch, fx }: { adrs: readonly Adr[]; file: Fi
   );
 };
 
-export const Header = ({ theme, todayLabel, onNew, adrs, file, dispatch, fx }: { theme: ThemeId; todayLabel: string; onNew: () => void; adrs: readonly Adr[]; file: FileStatus | null; dispatch: Dispatch; fx: Effects }) => (
+export const Header = ({ theme, todayLabel, onNew, adrs, file, canUndo, canRedo, dispatch, fx }: { theme: ThemeId; todayLabel: string; onNew: () => void; adrs: readonly Adr[]; file: FileStatus | null; canUndo: boolean; canRedo: boolean; dispatch: Dispatch; fx: Effects }) => (
   <header class="chrome">
     <div class="wrap chrome-row">
       <button type="button" class="brand" onClick={() => dispatch({ type: 'nav/dashboard' })}>
@@ -108,6 +108,12 @@ export const Header = ({ theme, todayLabel, onNew, adrs, file, dispatch, fx }: {
         <span class="chrome-muted mono small">Today · {todayLabel}</span>
         <button type="button" class="chrome-link" onClick={() => dispatch({ type: 'nav/dashboard' })}>
           All decisions
+        </button>
+        <button type="button" class="chrome-link" aria-label="Undo" title="Undo (⌘/Ctrl+Z)" disabled={!canUndo} onClick={() => dispatch({ type: 'history/undo' })}>
+          <Icon name="undo" />
+        </button>
+        <button type="button" class="chrome-link" aria-label="Redo" title="Redo (⌘/Ctrl+Shift+Z)" disabled={!canRedo} onClick={() => dispatch({ type: 'history/redo' })}>
+          <Icon name="redo" />
         </button>
         <FileMenu adrs={adrs} file={file} dispatch={dispatch} fx={fx} />
         <button type="button" class="chrome-link" onClick={() => dispatch({ type: 'nav/markdown', focusId: null })}>

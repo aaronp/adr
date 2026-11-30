@@ -52,13 +52,14 @@ test('draft round-trip is lossless', () => {
   assert.deepEqual(fromDraft(toDraft(a)), a);
 });
 
-test('new criterion starts unweighted and unscored, and blocks save', () => {
+test('new criterion starts at the middle weight, unscored', () => {
   const d = addCriterion(toDraft(byId('ADR-0013')), 'crit-1');
-  assert.equal(d.criteria.at(-1)?.weight, null);
+  assert.equal(d.criteria.at(-1)?.weight, 3);
   assert.ok(d.solutions.every((s) => s.scores['crit-1'] === null));
   const errs = validateAdr(fromDraft(d), [], 'ADR-0013');
   assert.match(errs.join(), /needs a name/);
-  assert.match(errs.join(), /weight from 1 to 5/);
+  assert.doesNotMatch(errs.join(), /weight/);
+  assert.equal(fromDraft(d).criteria.at(-1)?.weight, 3);
   const removed = removeCriterion(d, 'crit-1');
   assert.ok(removed.solutions.every((s) => !('crit-1' in s.scores)));
 });

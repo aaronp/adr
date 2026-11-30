@@ -85,8 +85,8 @@ const lines = (t: string): string[] =>
     .filter((x) => x !== '');
 
 /**
- * Converts a draft to a record. The result may still be invalid (e.g. a null weight is carried
- * through as-is so validation can report it) — always run validateAdr on it before saving.
+ * Converts a draft to a record. An unset weight defaults to the middle (3). The result may
+ * still be invalid — always run validateAdr on it before saving.
  */
 export const fromDraft = (d: Draft): Adr => ({
   id: d.id.trim(),
@@ -103,8 +103,7 @@ export const fromDraft = (d: Draft): Adr => ({
   hypothesis: { believe: d.hypothesis.believe.trim(), willResultIn: d.hypothesis.willResultIn.trim(), measuredBy: d.hypothesis.measuredBy.trim() },
   /* A row left without a name is an unused blank, not a mistake: it is dropped. */
   people: d.people.filter((p) => p.name.trim() !== '').map((p) => ({ name: p.name.trim(), role: p.role })),
-  // weight may be null here; validateAdr rejects it. The cast documents that hand-off.
-  criteria: d.criteria.map((c) => ({ id: c.id, name: c.name.trim(), weight: c.weight as number, description: c.description.trim() })),
+  criteria: d.criteria.map((c) => ({ id: c.id, name: c.name.trim(), weight: c.weight ?? 3, description: c.description.trim() })),
   solutions: d.solutions.map((s) => ({
     id: s.id,
     name: s.name.trim(),
@@ -149,7 +148,7 @@ export const nextAdrId = (adrs: readonly Adr[]): string => {
 
 export const addCriterion = (d: Draft, id: string): Draft => ({
   ...d,
-  criteria: [...d.criteria, { id, name: '', weight: null, description: '' }],
+  criteria: [...d.criteria, { id, name: '', weight: 3, description: '' }],
   solutions: d.solutions.map((s) => ({ ...s, scores: { ...s.scores, [id]: null } }))
 });
 

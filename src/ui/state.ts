@@ -78,6 +78,9 @@ export interface State {
   readonly openDialog: boolean;
   /** The "start a new ledger?" confirmation is showing. */
   readonly newDialog: boolean;
+  /** Earlier record sets, newest last, for Undo; and the ones Undo stepped back from, for Redo. */
+  readonly past: readonly (readonly Adr[])[];
+  readonly future: readonly (readonly Adr[])[];
 }
 
 export interface InitInput {
@@ -137,7 +140,9 @@ const createStartState = (input: InitInput): State => {
     hidden: {},
     seq: 1,
     openDialog: false,
-    newDialog: false
+    newDialog: false,
+    past: [],
+    future: []
   };
   const badTheme = input.storedTheme !== null && !isThemeId(input.storedTheme);
   const theme: ThemeId = input.storedTheme !== null && isThemeId(input.storedTheme) ? input.storedTheme : 'paper';
@@ -223,14 +228,34 @@ export type Action =
   | { type: 'md/apply' }
   | { type: 'md/discard' }
   | { type: 'md/load'; text: string; source: string }
+  | { type: 'history/undo' }
+  | { type: 'history/redo' }
   | { type: 'toast/show'; kind: Toast['kind']; text: string }
   | { type: 'toast/clear'; id: number };
 
 /** Replaces the records and keeps the markdown pane in step (unless it holds unapplied edits). */
-const withAdrs = (s: State, adrs: readonly Adr[]): State => {
+const syncAdrs = (s: State, adrs: readonly Adr[]): State => {
   const normal = serializeLedger(adrs);
   const dirty = s.md.text !== s.md.base;
   return { ...s, adrs, md: dirty ? { ...s.md, base: normal } : { text: normal, base: normal, error: null, notice: null } };
+};
+
+// ponytail: keeps the last 100 record sets in memory; fine for ledgers of hundreds of records.
+const HISTORY = 100;
+
+/** A change the user can undo: remembers the records as they were. */
+const withAdrs = (s: State, adrs: readonly Adr[]): State =>
+  serializeLedger(adrs) === serializeLedger(s.adrs) ? syncAdrs(s, adrs) : syncAdrs({ ...s, past: [...s.past, s.adrs].slice(-HISTORY), future: [] }, adrs);
+
+/** Undo/Redo: swaps in a remembered record set, leaving a page whose record is gone for the dashboard. */
+const travel = (s: State, from: 'past' | 'future'): State => {
+  const stack = s[from];
+  const adrs = stack.at(-1);
+  if (adrs === undefined || s.screen.kind === 'edit') return s;
+  const to = from === 'past' ? 'future' : 'past';
+  const next = syncAdrs({ ...s, [from]: stack.slice(0, -1), [to]: [...s[to], s.adrs] }, adrs);
+  const gone = next.screen.kind === 'view' && !adrs.some((x) => next.screen.kind === 'view' && x.id === next.screen.id);
+  return toast(gone ? { ...next, screen: { kind: 'dashboard' } } : next, 'ok', from === 'past' ? 'Undone.' : 'Redone.');
 };
 
 const toast = (s: State, kind: Toast['kind'], text: string): State => ({ ...s, seq: s.seq + 1, toast: { id: s.seq, kind, text } });
@@ -253,7 +278,7 @@ export const reducer = (s: State, a: Action): State => {
     case 'file/cancelNew':
       return { ...s, newDialog: false };
     case 'file/new':
-      return toast({ ...s, adrs: [], newDialog: false, screen: { kind: 'dashboard' }, query: '', filter: 'all', tags: [], md: { text: '', base: '', error: null, notice: null } }, 'ok', 'Started a new, empty ledger.');
+      return toast({ ...withAdrs(s, []), newDialog: false, screen: { kind: 'dashboard' }, query: '', filter: 'all', tags: [], md: { text: '', base: '', error: null, notice: null } }, 'ok', 'Started a new, empty ledger.');
     case 'nav/dashboard':
       return { ...s, screen: { kind: 'dashboard' } };
     case 'nav/view': {
@@ -351,11 +376,15 @@ export const reducer = (s: State, a: Action): State => {
       const normal = serializeLedger(read.adrs);
       const what = a.type === 'md/load' ? `Loaded ${a.source}` : 'Applied';
       const notice = `${what}: ${read.adrs.length} record${read.adrs.length === 1 ? '' : 's'}${normal === text ? '' : ' (tidied into the standard layout)'}.`;
-      return { ...s, openDialog: false, adrs: read.adrs, md: { text: normal, base: normal, error: null, notice } };
+      return { ...withAdrs(s, read.adrs), openDialog: false, md: { text: normal, base: normal, error: null, notice } };
     }
     case 'md/discard':
       return { ...s, md: { text: s.md.base, base: s.md.base, error: null, notice: null } };
 
+    case 'history/undo':
+      return travel(s, 'past');
+    case 'history/redo':
+      return travel(s, 'future');
     case 'toast/show':
       return toast(s, a.kind, a.text);
     case 'toast/clear':

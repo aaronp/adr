@@ -36,6 +36,8 @@ const ICONS = {
   folder: 'M3 6h6l2 2h10v11H3z',
   trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
   reset: 'M4 12a8 8 0 1 0 3-6.2M4 4v5h5',
+  undo: 'M9 14L4 9l5-5M4 9h11a5 5 0 0 1 0 10h-4',
+  redo: 'M15 14l5-5-5-5M20 9H9a5 5 0 0 0 0 10h4',
   clock: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2',
   swap: 'M4 8h14l-4-4M20 16H6l4 4',
   archive: 'M3 4h18v5H3zM5 9v11h14V9M10 13h4',

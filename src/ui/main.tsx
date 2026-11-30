@@ -172,6 +172,22 @@ const App = ({ today, initial, store, storage, saveMarkdown, src, saveUrl: initi
   }, []);
 
   useEffect(() => {
+    // Undo/Redo for the records. Text fields keep their own native undo.
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+      const k = e.key.toLowerCase();
+      const redo = (k === 'z' && e.shiftKey) || (k === 'y' && !e.shiftKey);
+      if (!redo && !(k === 'z' && !e.shiftKey)) return;
+      const el = document.activeElement;
+      if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement || (el instanceof HTMLElement && el.isContentEditable)) return;
+      e.preventDefault();
+      dispatch({ type: redo ? 'history/redo' : 'history/undo' });
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
+
+  useEffect(() => {
     if (state.toast === null) return;
     const id = state.toast.id;
     const t = setTimeout(() => dispatch({ type: 'toast/clear', id }), 4000);
@@ -233,6 +249,7 @@ const App = ({ today, initial, store, storage, saveMarkdown, src, saveUrl: initi
   );
 
   const onNew = () => dispatch({ type: 'edit/new', today });
+  const editing = state.screen.kind === 'edit';
   const s = state.screen;
   let body;
   switch (s.kind) {
@@ -262,7 +279,7 @@ const App = ({ today, initial, store, storage, saveMarkdown, src, saveUrl: initi
 
   return (
     <div class="app">
-      <Header theme={state.theme} todayLabel={formatDate(today)} onNew={onNew} adrs={state.adrs} file={fileStatus} dispatch={dispatch} fx={fx} />
+      <Header theme={state.theme} todayLabel={formatDate(today)} onNew={onNew} adrs={state.adrs} file={fileStatus} canUndo={editing ? false : state.past.length > 0} canRedo={editing ? false : state.future.length > 0} dispatch={dispatch} fx={fx} />
       {body}
       {state.openDialog ? <OpenDialog dispatch={dispatch} fx={fx} /> : null}
       {alert !== null ? <LoadErrorDialog text={alert} onClose={() => setAlert(null)} /> : null}

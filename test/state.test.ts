@@ -123,3 +123,23 @@ test('editing from a link opens on that field, with a linked solution expanded',
   const plain = run(fresh(), { type: 'edit/start', id: 'ADR-0012' });
   assert.ok(plain.screen.kind === 'edit' && plain.screen.focus === null);
 });
+
+test('undo and redo step through record changes; a new change clears redo', () => {
+  const s0 = fresh();
+  const deleted = run(s0, { type: 'nav/view', id: 'ADR-0014' }, { type: 'adr/delete', id: 'ADR-0014', withChildren: false });
+  const undone = run(deleted, { type: 'history/undo' });
+  assert.deepEqual(undone.adrs, s0.adrs);
+  assert.equal(undone.md.text, s0.md.text);
+  const redone = run(undone, { type: 'history/redo' });
+  assert.deepEqual(redone.adrs, deleted.adrs);
+  assert.equal(run(redone, { type: 'history/redo' }).adrs, redone.adrs);
+  const branched = run(undone, { type: 'adr/delete', id: 'ADR-0012', withChildren: false });
+  assert.equal(branched.future.length, 0);
+  // Viewing a record that undo removes falls back to the dashboard.
+  const added = run(s0, { type: 'edit/new', today: TODAY }, { type: 'edit/update', update: (d) => ({ ...d, title: 'Pick a queue', goal: 'g' }) }, { type: 'edit/save' });
+  assert.equal(added.screen.kind, 'view', JSON.stringify(added.screen.kind === 'edit' && added.screen.triedSave));
+  assert.equal(run(added, { type: 'history/undo' }).screen.kind, 'dashboard');
+  // Undo does nothing while editing; native field undo owns ⌘Z there.
+  const editing = run(deleted, { type: 'edit/start', id: 'ADR-0012' });
+  assert.equal(run(editing, { type: 'history/undo' }), editing);
+});
